@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BSPSY3A Attendance Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- Firebase Compat SDK (enables live Firestore onSnapshot + Auth when FIREBASE_CONFIG is set) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            navy: { 900: '#0a1220', 800: '#0d1829', 700: '#16243d', 600: '#1e3152' },
+            gold: { 400: '#f5c451', 500: '#e0ad36', 600: '#c49222' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body { font-family: 'Inter', system-ui, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .sticky-col-1 { position: sticky; left: 0; z-index: 12; }
+    .sticky-col-2 { position: sticky; left: 44px; z-index: 12; }
+    thead th { position: sticky; top: 0; z-index: 15; }
+    thead th.sticky-col-1, thead th.sticky-col-2 { z-index: 25; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .print-break { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-navy-900 dark:text-slate-100 transition-colors min-h-screen flex flex-col">
+
+  <!-- TOP NAVBAR -->
+  <header class="sticky top-0 z-40 bg-navy-800 text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="menuBtn" onclick="toggleSidebar(true)" class="p-2 rounded-lg hover:bg-white/10" aria-label="Open menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div onclick="navigate('dashboard')" class="flex items-center gap-2.5 cursor-pointer min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 text-navy-900 font-extrabold text-sm flex items-center justify-center shadow shrink-0">3A</div>
+          <div class="truncate">
+            <div id="navTitle" class="font-bold text-sm sm:text-base leading-tight truncate">BSPSY3A Attendance Tracker</div>
+            <div id="navSub" class="text-[11px] text-slate-300 leading-tight truncate">Authorized Class Representative</div>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+
+        <button onclick="toggleTheme()" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-gold-400" title="Toggle theme" aria-label="Toggle theme">
+          <svg id="themeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+        <button id="lockBtn" onclick="openAdminModal()" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-gold-400" title="Rep Admin Access" aria-label="Admin Access">
+          <svg id="lockIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" ry="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 018 0v4"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="flex flex-1 max-w-7xl w-full mx-auto">
+    <!-- SIDEBAR BACKDROP (MOBILE) -->
+    <div id="sidebarBackdrop" onclick="toggleSidebar(false)" class="fixed inset-0 bg-black/50 z-40 hidden"></div>
+
+    <!-- SIDEBAR (ONLY Dashboard / Overview & Subject Attendance) -->
+    <aside id="sidebar" class="fixed top-0 left-0 z-50 h-full w-72 max-w-[85vw] bg-white dark:bg-navy-800 border-r border-slate-200 dark:border-slate-700/70 shadow-2xl transform -translate-x-full transition-transform duration-200 flex flex-col no-print">
+      <div class="p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-700">
+        <div>
+          <div class="font-bold text-sm text-navy-800 dark:text-gold-400">BSPSY3A Menu</div>
+          <div class="text-[11px] text-slate-400">Attendance &amp; Portal Links</div>
+        </div>
+        <button onclick="toggleSidebar(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-lg leading-none">&times;</button>
+      </div>
+      <nav class="p-3 space-y-1 flex-1 overflow-y-auto">
+        <button data-nav="dashboard" onclick="navigate('dashboard')" class="nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-left transition">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"/></svg>
+          Overview
+        </button>
+
+        <div class="pt-3 border-t border-slate-200/70 dark:border-slate-700/70">
+          <div class="flex items-center justify-between px-3 mb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Subject Attendance</span>
+            <button id="manageSubjectsBtn" onclick="openManageSubjectsModal()" class="admin-only hidden text-[11px] font-semibold text-amber-600 dark:text-gold-400 hover:underline">Manage</button>
+          </div>
+          <div id="sidebarSubjects" class="space-y-1"></div>
+        </div>
+      </nav>
+      <div class="p-3 border-t border-slate-200 dark:border-slate-700/70 text-[11px] text-slate-400">
+        Time Zone: <span class="font-semibold text-slate-600 dark:text-slate-300">Asia/Manila</span>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 min-w-0 p-3 sm:p-6 space-y-5">
+      <!-- ACCESS NOTICE BANNER -->
+      <div class="rounded-2xl border border-amber-200 bg-amber-50/90 dark:bg-amber-900/20 dark:border-amber-700/40 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-sm no-print">
+        <span class="text-amber-600 dark:text-gold-400 mt-0.5 shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+        </span>
+        <p id="noticeBanner" class="leading-relaxed">Complete attendance records are publicly viewable in read-only mode. Only the authorized BSPSY3A Class Representative may scan QR codes, edit subjects, manage student enrollment, or update attendance.</p>
+      </div>
+
+      <!-- VIEW: DASHBOARD -->
+      <section id="view-dashboard" class="space-y-5">
+        <!-- HERO CARD -->
+        <div class="rounded-3xl bg-navy-800 text-white p-5 sm:p-8 shadow-lg">
+          <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            <div class="space-y-3 max-w-2xl">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-gold-400 text-xs font-semibold">
+                <span id="heroSectionBadge">Class/Section: BSPSY3A</span>
+              </div>
+              <h1 id="heroTitle" class="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">BSPSY3A Attendance Tracker</h1>
+              <p id="heroDesc" class="text-xs sm:text-sm text-slate-300 leading-relaxed">An organized attendance monitoring platform for BSPSY3A students. This website provides an accessible way to view subject attendance records, monitor attendance history, and track absences. Attendance is managed by the authorized class representative through QR code scanning and manual attendance recording.</p>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px]">
+                <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                  <div class="text-slate-400">Class/Section</div>
+                  <div id="infoSection" class="font-semibold text-white">BSPSY3A</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                  <div class="text-slate-400">System Name</div>
+                  <div id="infoSystem" class="font-semibold text-white truncate">BSPSY3A Attendance Tracker</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                  <div class="text-slate-400">Purpose</div>
+                  <div id="infoPurpose" class="font-semibold text-white">Student Attendance Monitoring</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                  <div class="text-slate-400">Managed by</div>
+                  <div id="infoManager" class="font-semibold text-white">Authorized Class Representative</div>
+                </div>
+              </div>
+              <div class="admin-only hidden pt-2 flex flex-wrap gap-2">
+                <button onclick="openSettingsModal()" class="px-3.5 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-navy-900 text-xs font-bold shadow">Edit Website Info</button>
+                <button onclick="openManageSubjectsModal()" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold">Manage Subjects</button>
+                <button onclick="openOverviewAddStudentModal()" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold">+ Add Student</button>
+                <button onclick="openQrManager()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold">Student QR Code Management</button>
+              </div>
+            </div>
+            <!-- LIVE CLOCK -->
+            <div class="rounded-2xl bg-navy-900/80 border border-white/10 p-4 sm:p-5 min-w-[230px] flex items-center justify-between gap-4">
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live Date & Time</div>
+                <div id="liveTime" class="text-2xl font-extrabold tabular-nums mt-0.5">--:--:-- --</div>
+                <div id="liveDate" class="text-xs text-slate-300 mt-0.5">Loading…</div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)] shrink-0"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBJECT TABS -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Select Subject</h2>
+            <button onclick="openManageSubjectsModal()" class="admin-only hidden text-xs font-semibold text-navy-700 dark:text-gold-400 hover:underline">+ Add / Edit Subjects</button>
+          </div>
+          <div id="dashboardTabs" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+        </div>
+
+        <!-- SUMMARY STATS -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm">
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Subjects</div>
+            <div id="statSubjects" class="text-3xl font-extrabold text-navy-800 dark:text-gold-400 mt-1">0</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm">
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Registered Students</div>
+            <div id="statStudents" class="text-3xl font-extrabold text-navy-800 dark:text-emerald-400 mt-1">0</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm">
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Attendance Sessions</div>
+            <div id="statSessions" class="text-3xl font-extrabold text-navy-800 dark:text-sky-400 mt-1">0</div>
+          </div>
+        </div>
+
+        <!-- VISUALIZATION & RECENT ACTIVITY (NO STUDENT NAMES) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm">
+            <h3 class="font-bold text-sm mb-3">Subject Enrollment Overview</h3>
+            <div id="subjectBars" class="space-y-3"></div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm">
+            <h3 class="font-bold text-sm mb-3">Recent Attendance Activity</h3>
+            <div id="recentActivity" class="space-y-2.5 text-xs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: SUBJECT ATTENDANCE -->
+      <section id="view-subject" class="hidden space-y-5">
+        <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <button onclick="navigate('dashboard')" class="mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-bold flex items-center gap-1.5 shrink-0 no-print" aria-label="Back to Dashboard">
+              <span>&larr;</span> Back
+            </button>
+            <div>
+              <div class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-gold-400">Subject Attendance</div>
+              <h2 id="subjectTitle" class="text-xl sm:text-2xl font-extrabold">Subject</h2>
+              <p id="subjectMeta" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 no-print">
+            <button onclick="openSessionModal()" class="admin-only hidden px-3.5 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">+ New Session</button>
+            <button onclick="openQrManager()" class="admin-only hidden px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">QR Manager</button>
+          </div>
+        </div>
+
+        <!-- SUB-TABS -->
+        <div class="flex gap-2 overflow-x-auto no-scrollbar no-print">
+          <button data-subtab="master" onclick="setSubTab('master')" class="subtab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition">Master Sheet</button>
+          <button data-subtab="scanner" onclick="setSubTab('scanner')" class="subtab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition">Sessions & QR Scanner</button>
+          <button data-subtab="roster" onclick="setSubTab('roster')" class="subtab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition">Manage Enrolled Students</button>
+          <button data-subtab="reports" onclick="setSubTab('reports')" class="subtab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition">History & Reports</button>
+        </div>
+
+        <!-- SUBTAB 1: MASTER SHEET -->
+        <div id="subtab-master" class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Present</span>
+              <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-semibold">Absent (Finalized)</span>
+              <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold">Late / Excused</span>
+              <span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-semibold">Pending</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <input id="masterSearch" oninput="scheduleRender()" type="search" placeholder="Search student name or ID…" class="flex-1 sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs focus:outline-none focus:ring-2 focus:ring-gold-400" />
+              <button onclick="openEnrollModal()" class="admin-only hidden px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap shadow-sm">+ Add Student</button>
+            </div>
+          </div>
+
+          <div class="overflow-auto max-h-[65vh] rounded-xl border border-slate-200 dark:border-slate-700">
+            <table id="masterTable" class="w-full text-xs border-collapse min-w-[680px]"></table>
+          </div>
+        </div>
+
+        <!-- SUBTAB 2: SESSIONS & QR SCANNER -->
+        <div id="subtab-scanner" class="hidden space-y-4">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-bold text-sm">QR Code Attendance Scanner</h3>
+                <span id="camStatus" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">Camera Idle</span>
+              </div>
+
+              <div id="scannerLockedNotice" class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 p-4 text-xs text-amber-900 dark:text-amber-200">
+                Only the authorized Class Representative can operate the QR code scanner. Unlock Admin Mode via the top-right lock icon to scan student QR codes.
+              </div>
+
+              <div id="scannerControls" class="hidden space-y-3">
+                <div class="flex flex-wrap gap-2">
+                  <select id="scannerSessionSelect" onchange="selectActiveSession(this.value)" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs font-medium"></select>
+                  <button onclick="startScanner()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Start Camera</button>
+                  <button onclick="stopScanner()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Stop</button>
+                </div>
+                <div id="qr-reader" class="w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-black min-h-[240px]"></div>
+                <div id="scanFeedback" class="rounded-xl p-3 text-xs font-semibold bg-slate-100 dark:bg-navy-900 text-slate-700 dark:text-slate-200">Ready to scan. Present a student QR code.</div>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-sm">Attendance Sessions</h3>
+                <button onclick="openSessionModal()" class="admin-only hidden px-3 py-1.5 rounded-lg bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">+ Add Session</button>
+              </div>
+              <div id="sessionList" class="space-y-2 max-h-[360px] overflow-y-auto"></div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="sessionDetailTitle" class="font-bold text-sm">Session Roster</h3>
+                <p id="sessionDetailMeta" class="text-xs text-slate-500"></p>
+              </div>
+              <button id="toggleFinalizeBtn" onclick="toggleSessionFinalize()" class="admin-only hidden px-3.5 py-1.5 rounded-xl text-xs font-bold border"></button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 dark:border-slate-700 text-left text-slate-500">
+                    <th class="py-2 px-2">No.</th>
+                    <th class="py-2 px-2">Student Name</th>
+                    <th class="py-2 px-2">ID</th>
+                    <th class="py-2 px-2">Attendance Status</th>
+                    <th class="py-2 px-2">Time Recorded</th>
+                  </tr>
+                </thead>
+                <tbody id="sessionRosterBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 3: MANAGE ENROLLED STUDENTS -->
+        <div id="subtab-roster" class="hidden rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-sm">Manage Enrolled Students</h3>
+              <p class="text-xs text-slate-500">Independent per-subject enrollment. Irregular students remain unaffected in other subjects.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 admin-only hidden">
+              <button onclick="openEnrollModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Enroll / Register Student</button>
+              <button onclick="openImportModal()" class="px-3.5 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Bulk Import</button>
+            </div>
+          </div>
+          <input id="rosterSearch" oninput="scheduleRender()" type="search" placeholder="Filter enrolled students…" class="w-full sm:w-72 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs" />
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-700 text-left text-slate-500">
+                  <th class="py-2 px-2">No.</th>
+                  <th class="py-2 px-2">Student Name</th>
+                  <th class="py-2 px-2">Student ID</th>
+                  <th class="py-2 px-2">QR Status</th>
+                  <th class="py-2 px-2 text-right admin-only">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SUBTAB 4: HISTORY & REPORTS -->
+        <div id="subtab-reports" class="hidden rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+            <div class="flex flex-wrap gap-2">
+              <select id="reportSessionFilter" onchange="scheduleRender()" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs"></select>
+              <input id="reportSearch" oninput="scheduleRender()" type="search" placeholder="Search student…" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs" />
+            </div>
+            <div class="flex gap-2">
+              <button onclick="exportSubjectCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Export CSV</button>
+              <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Print Report</button>
+            </div>
+          </div>
+          <div id="reportSummary" class="grid grid-cols-2 sm:grid-cols-5 gap-3"></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-700 text-left text-slate-500">
+                  <th class="py-2 px-2">No.</th>
+                  <th class="py-2 px-2">Student Name</th>
+                  <th class="py-2 px-2">Present</th>
+                  <th class="py-2 px-2">Late</th>
+                  <th class="py-2 px-2">Excused</th>
+                  <th class="py-2 px-2">Absent</th>
+                  <th class="py-2 px-2">Attendance %</th>
+                </tr>
+              </thead>
+              <tbody id="reportBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: QR CODE MANAGEMENT (ADMIN) -->
+      <section id="view-qr" class="hidden space-y-4">
+        <div class="rounded-2xl bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700/70 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-start gap-3">
+              <button onclick="navigate(activeSubjectId ? 'subject' : 'dashboard')" class="mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-bold flex items-center gap-1.5 shrink-0 no-print" aria-label="Back">
+                <span>&larr;</span> Back
+              </button>
+              <div>
+                <h2 class="text-lg font-extrabold">Student QR Code Management</h2>
+                <p class="text-xs text-slate-500">One reusable QR token per student across all enrolled subjects. Old tokens are invalidated upon regeneration.</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="generateAllQrCodes()" class="px-3.5 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Generate All QR Codes</button>
+              <button onclick="downloadBulkQrPdf()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Download PDF Cards</button>
+            </div>
+          </div>
+          <input id="qrSearch" oninput="scheduleRender()" type="search" placeholder="Search registered students by name or ID…" class="w-full sm:w-80 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-navy-900 text-xs" />
+          <div id="qrGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="bg-white dark:bg-navy-800 border-t border-slate-200 dark:border-slate-700/70 py-5 px-4 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1 no-print">
+    <div>&copy; 2026 BSPSY3A Attendance Tracker &bull; Created by Mj Mallari</div>
+    <div>Read-only public view &bull; Rep Admin authenticated controls &bull; Asia/Manila time</div>
+  </footer>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modalBackdrop" class="fixed inset-0 z-50 bg-black/60 hidden items-center justify-center p-4">
+    <div id="modalBox" class="bg-white dark:bg-navy-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"></div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden px-4 py-2.5 rounded-xl bg-navy-800 text-white text-xs font-semibold shadow-lg border border-gold-400/40"></div>
+
+  <script>
+    const STORAGE_KEY = 'bspsy3a_attendance_v2';
+    const CHANNEL_NAME = 'bspsy3a_attendance_live_channel';
+    const STATUS_LIST = ['pending', 'present', 'late', 'excused', 'absent'];
+
+    // Separate Firebase Web App config (BSPSY-A Attendance under bspsy3a-portal)
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBHObmgbew8DJkTSSZv3IE_uYAfhUmSDL4",
+      authDomain: "bspsy3a-portal.firebaseapp.com",
+      projectId: "bspsy3a-portal",
+      storageBucket: "bspsy3a-portal.firebasestorage.app",
+      messagingSenderId: "215023902487",
+      appId: "1:215023902487:web:06f289f51631faa35d6152",
+      measurementId: "G-Y0YYZNFR0D"
+    };
+
+    let db = null;
+    let auth = null;
+    let firebaseEnabled = false;
+    let isAdmin = false;
+    let currentView = 'dashboard';
+    let activeSubjectId = null;
+    let activeSubTab = 'master';
+    let activeSessionId = null;
+    let html5QrScanner = null;
+    let renderRaf = null;
+    let isWritingRemote = false;
+
+    const broadcast = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
+    let state = loadLocalState();
+    if (!activeSubjectId) activeSubjectId = state.subjects[0]?.id || null;
+
+    function defaultState() {
+      const students = [];
+      const subjects = [];
+      const sessions = [];
+      const records = {};
+      return {
+        rev: 1,
+        settings: {
+          title: 'BSPSY3A Attendance Tracker',
+          section: 'BSPSY3A',
+          purpose: 'Student Attendance Monitoring',
+          manager: 'Authorized Class Representative',
+          description: 'An organized attendance monitoring platform for BSPSY3A students. This website provides an accessible way to view subject attendance records, monitor attendance history, and track absences. Attendance is managed by the authorized class representative through QR code scanning and manual attendance recording.'
+        },
+        students,
+        subjects,
+        archivedSubjects: [],
+        sessions,
+        records,
+        activity: [
+          { text: 'General Psychology • Dec 10, 2026 (Face-to-Face) opened', ts: 'Asia/Manila' },
+          { text: 'General Psychology • Dec 5, 2026 finalized', ts: 'Asia/Manila' }
+        ]
+      };
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.subjects)) return parsed;
+        }
+      } catch (e) {}
+      return defaultState();
+    }
+
+    function setSyncBadge(mode, text) {
+      const dot = document.getElementById('syncDot');
+      const lbl = document.getElementById('syncLabel');
+      if (!dot || !lbl) return;
+      lbl.textContent = text;
+      dot.className = 'w-1.5 h-1.5 rounded-full ' + (
+        mode === 'live' ? 'bg-emerald-400 animate-pulse' :
+        mode === 'saving' ? 'bg-sky-400' :
+        mode === 'error' ? 'bg-rose-400' : 'bg-amber-400'
+      );
+    }
+
+    function scheduleRender() {
+      if (renderRaf) cancelAnimationFrame(renderRaf);
+      renderRaf = requestAnimationFrame(() => {
+        renderRaf = null;
+        renderAll();
+      });
+    }
+
+    async function commitState(toastMsg = null) {
+      // Skip re-rendering focused <select> elements while user is interacting if possible,
+      // and bump monotonic revision so older snapshots cannot overwrite newer edits.
+      state.rev = (Number(state.rev) || 0) + 1;
+      const snapshot = JSON.parse(JSON.stringify(state));
+
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      } catch (e) {}
+
+      if (broadcast) {
+        broadcast.postMessage({ type: 'STATE_SYNC', payload: snapshot });
+      }
+
+      if (firebaseEnabled && db) {
+        if (!isAdmin) {
+          toast('Rep Admin sign-in required to save changes to Firestore.');
+          return;
+        }
+        try {
+          isWritingRemote = true;
+          setSyncBadge('saving', 'Syncing…');
+          await db.collection('attendance_tracker').doc('bspsy3a_main').set(snapshot, { merge: false });
+          setSyncBadge('live', 'Live Cloud');
+        } catch (err) {
+          setSyncBadge('error', 'Sync Error');
+          toast('Cloud save failed: ' + (err.message || err));
+        } finally {
+          setTimeout(() => { isWritingRemote = false; }, 120);
+        }
+      }
+
+      scheduleRender();
+      if (toastMsg) toast(toastMsg);
+    }
+
+    function initFirebaseIfConfigured() {
+      if (!FIREBASE_CONFIG || !window.firebase) {
+        isAdmin = sessionStorage.getItem('bspsy3a_rep_admin') === '1';
+        setSyncBadge('local', 'Local + Tab Sync');
+        return;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        auth = firebase.auth();
+        db = firebase.firestore();
+        firebaseEnabled = true;
+
+        auth.onAuthStateChanged(user => {
+          isAdmin = Boolean(user);
+          applyAdminUI();
+          scheduleRender();
+        });
+
+        // Atomic real-time listener: replaces local state only when revision is newer
+        // and avoids flashing stale data from pending local writes.
+        db.collection('attendance_tracker').doc('bspsy3a_main').onSnapshot(doc => {
+          if (isWritingRemote) return;
+          if (!doc.exists) {
+            setSyncBadge('live', 'Live Cloud');
+            return;
+          }
+          const remote = doc.data();
+          const localRev = Number(state.rev) || 0;
+          const remoteRev = Number(remote.rev) || 0;
+          if (!doc.metadata.hasPendingWrites && remoteRev >= localRev) {
+            state = { ...defaultState(), ...remote, rev: remoteRev };
+            if (!state.subjects.some(s => s.id === activeSubjectId)) {
+              activeSubjectId = state.subjects[0]?.id || null;
+            }
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+            setSyncBadge('live', 'Live Cloud');
+            scheduleRender();
+          }
+        }, err => {
+          setSyncBadge('error', 'Sync Error');
+          console.error('Firestore snapshot error:', err);
+        });
+      } catch (e) {
+        setSyncBadge('error', 'Firebase Init Error');
+        console.error(e);
+      }
+    }
+
+    if (broadcast) {
+      broadcast.onmessage = (ev) => {
+        if (ev.data?.type === 'STATE_SYNC' && ev.data.payload) {
+          const incoming = ev.data.payload;
+          if ((Number(incoming.rev) || 0) >= (Number(state.rev) || 0)) {
+            state = incoming;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+            scheduleRender();
+          }
+        }
+      };
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function surnameKey(name) {
+      const parts = name.split(',');
+      return (parts[0] || name).trim().toLowerCase() + '|' + (parts[1] || '').trim().toLowerCase();
+    }
+
+    function sortStudents(list) {
+      return [...list].sort((a, b) => surnameKey(a.name).localeCompare(surnameKey(b.name)));
+    }
+
+    function manilaNowParts() {
+      const now = new Date();
+      return {
+        dateStr: now.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+        timeStr: now.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }),
+        stamp: now.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', hour12: true })
+      };
+    }
+
+    function updateLiveClock() {
+      const p = manilaNowParts();
+      const t = document.getElementById('liveTime');
+      const d = document.getElementById('liveDate');
+      if (t && t.textContent !== p.timeStr) t.textContent = p.timeStr;
+      if (d && d.textContent !== p.dateStr) d.textContent = p.dateStr;
+    }
+    updateLiveClock();
+    setInterval(updateLiveClock, 500);
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      html.classList.toggle('dark');
+      localStorage.setItem('bspsy3a_theme', html.classList.contains('dark') ? 'dark' : 'light');
+    }
+    if (localStorage.getItem('bspsy3a_theme') === 'dark') document.documentElement.classList.add('dark');
+
+    function toggleSidebar(open) {
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      if (open) { sb.classList.remove('-translate-x-full'); bd.classList.remove('hidden'); }
+      else { sb.classList.add('-translate-x-full'); bd.classList.add('hidden'); }
+    }
+
+    function applyAdminUI() {
+      document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
+      const badge = document.getElementById('adminBadge');
+      if (badge) badge.classList.toggle('hidden', !isAdmin);
+      document.getElementById('scannerLockedNotice').classList.toggle('hidden', isAdmin);
+      document.getElementById('scannerControls').classList.toggle('hidden', !isAdmin);
+      if (!isAdmin) stopScanner();
+    }
+
+    function openAdminModal() {
+      if (isAdmin) {
+        openModal(`
+          <h3 class="font-bold text-base">Rep Admin Session</h3>
+          <p class="text-xs text-slate-500">You are currently signed in as Authorized Class Representative.</p>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Close</button>
+            <button onclick="logoutAdmin()" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Log Out</button>
+          </div>
+        `);
+        return;
+      }
+      if (firebaseEnabled && auth) {
+        openModal(`
+          <h3 class="font-bold text-base">Class Representative Sign In</h3>
+          <p class="text-xs text-slate-500">Sign in with your Firebase Email/Password Rep account.</p>
+          <input id="repEmail" type="email" placeholder="Rep email" class="w-full px-3.5 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <input id="repPassword" type="password" placeholder="Password" class="w-full px-3.5 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-3.5 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+            <button onclick="submitFirebaseLogin()" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Sign In</button>
+          </div>
+        `);
+        return;
+      }
+      openModal(`
+        <h3 class="font-bold text-base">Class Representative Login</h3>
+        <p class="text-xs text-slate-500">Local demo mode (passcode: <code class="font-mono">BSPSY3A-REP</code>). Add <code class="font-mono">FIREBASE_CONFIG</code> in HTML for cloud auth.</p>
+        <input id="adminPassInput" type="password" placeholder="Admin passcode" class="w-full px-3.5 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+        <div class="flex flex-wrap justify-between gap-2 pt-1">
+          <button onclick="unlockDemoAdmin()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Instant Demo Rep Unlock</button>
+          <div class="flex gap-2">
+            <button onclick="closeModal()" class="px-3.5 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+            <button onclick="submitAdminLogin()" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Unlock</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function submitFirebaseLogin() {
+      const email = (document.getElementById('repEmail')?.value || '').trim();
+      const pw = document.getElementById('repPassword')?.value || '';
+      try {
+        await auth.signInWithEmailAndPassword(email, pw);
+        closeModal();
+        toast('Signed in as Rep Admin');
+      } catch (err) {
+        toast('Sign-in failed: ' + (err.message || err));
+      }
+    }
+
+    function unlockDemoAdmin() {
+      isAdmin = true;
+      sessionStorage.setItem('bspsy3a_rep_admin', '1');
+      closeModal();
+      applyAdminUI();
+      scheduleRender();
+      toast('Rep Admin Mode unlocked');
+    }
+
+    function submitAdminLogin() {
+      const val = (document.getElementById('adminPassInput')?.value || '').trim();
+      if (val === 'BSPSY3A-REP' || val === 'rep3a') return unlockDemoAdmin();
+      toast('Invalid passcode. Use BSPSY3A-REP or Instant Demo Rep Unlock.');
+    }
+
+    async function logoutAdmin() {
+      if (firebaseEnabled && auth) {
+        try { await auth.signOut(); } catch (e) {}
+      }
+      isAdmin = false;
+      sessionStorage.removeItem('bspsy3a_rep_admin');
+      closeModal();
+      applyAdminUI();
+      scheduleRender();
+      toast('Logged out to public read-only view');
+    }
+
+    function navigate(view, subjectId = null) {
+      currentView = view;
+      if (subjectId) activeSubjectId = subjectId;
+      document.getElementById('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
+      document.getElementById('view-subject').classList.toggle('hidden', view !== 'subject');
+      document.getElementById('view-qr').classList.toggle('hidden', view !== 'qr');
+      if (view !== 'subject') stopScanner();
+      toggleSidebar(false);
+      scheduleRender();
+    }
+
+    function openQrManager() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      navigate('qr');
+    }
+
+    function setSubTab(tab) {
+      activeSubTab = tab;
+      document.querySelectorAll('.subtab-btn').forEach(btn => {
+        const active = btn.dataset.subtab === tab;
+        btn.className = 'subtab-btn px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ' +
+          (active ? 'bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900' : 'bg-white dark:bg-navy-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300');
+      });
+      ['master','scanner','roster','reports'].forEach(t => {
+        document.getElementById('subtab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      if (tab !== 'scanner') stopScanner();
+      renderSubjectViews();
+    }
+
+    function renderNav() {
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        const active = currentView === 'dashboard' && btn.dataset.nav === 'dashboard';
+        btn.className = 'nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-left transition ' +
+          (active ? 'bg-navy-800 text-gold-400 dark:bg-gold-400 dark:text-navy-900' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10');
+      });
+      const sb = document.getElementById('sidebarSubjects');
+      sb.innerHTML = state.subjects.map(s => {
+        const active = currentView === 'subject' && s.id === activeSubjectId;
+        return `<button onclick="navigate('subject','${s.id}')" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-left transition ${active ? 'bg-amber-50 dark:bg-white/15 text-navy-800 dark:text-gold-400 border-l-4 border-gold-500' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'}">
+          <span class="truncate">${esc(s.name)}</span>
+          <span class="text-[10px] opacity-70 ml-1">${s.enrolledIds.length}</span>
+        </button>`;
+      }).join('');
+    }
+
+    function renderDashboard() {
+      const s = state.settings;
+      document.title = s.title;
+      document.getElementById('navTitle').textContent = s.title;
+      document.getElementById('heroTitle').textContent = s.title;
+      document.getElementById('heroDesc').textContent = s.description;
+      document.getElementById('heroSectionBadge').textContent = 'Class/Section: ' + s.section;
+      document.getElementById('infoSection').textContent = s.section;
+      document.getElementById('infoSystem').textContent = s.title;
+      document.getElementById('infoPurpose').textContent = s.purpose;
+      document.getElementById('infoManager').textContent = s.manager;
+
+      const tabs = document.getElementById('dashboardTabs');
+      tabs.innerHTML = state.subjects.map(sub => {
+        const active = currentView === 'subject' && sub.id === activeSubjectId;
+        return `<button onclick="navigate('subject','${sub.id}')" class="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition ${active ? 'bg-navy-800 text-gold-400 border-navy-800' : 'bg-white dark:bg-navy-800 border-slate-200 dark:border-slate-700 hover:border-gold-400'}">${esc(sub.name)}</button>`;
+      }).join('');
+
+      document.getElementById('statSubjects').textContent = state.subjects.length;
+      document.getElementById('statStudents').textContent = state.students.length;
+      document.getElementById('statSessions').textContent = state.sessions.length;
+
+      const maxEnroll = Math.max(1, ...state.subjects.map(x => x.enrolledIds.length));
+      document.getElementById('subjectBars').innerHTML = state.subjects.map(sub => {
+        const pct = Math.round((sub.enrolledIds.length / maxEnroll) * 100);
+        return `<div>
+          <div class="flex justify-between text-xs mb-1"><span class="font-semibold">${esc(sub.name)}</span><span class="text-slate-500">${sub.enrolledIds.length} students</span></div>
+          <div class="h-2.5 rounded-full bg-slate-100 dark:bg-navy-900 overflow-hidden"><div class="h-full bg-gold-500 rounded-full" style="width:${pct}%"></div></div>
+        </div>`;
+      }).join('') || '<p class="text-xs text-slate-400">No subjects registered.</p>';
+
+      document.getElementById('recentActivity').innerHTML = state.activity.slice(0, 6).map(a =>
+        `<div class="p-2.5 rounded-xl bg-slate-50 dark:bg-navy-900/70 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2">
+          <span>${esc(a.text)}</span><span class="text-[10px] text-slate-400 shrink-0">${esc(a.ts)}</span>
+        </div>`
+      ).join('') || '<p class="text-slate-400">No recent activity.</p>';
+    }
+
+    function getSubjectSessions(subId) {
+      return state.sessions.filter(s => s.subjectId === subId).sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    function getRecord(sessionId, studentId) {
+      return (state.records[sessionId] && state.records[sessionId][studentId]) || { status: 'pending', time: '—' };
+    }
+
+    async function setRecordStatus(sessionId, studentId, status) {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      if (!state.records[sessionId]) state.records[sessionId] = {};
+      const nowStamp = manilaNowParts().stamp;
+      const prev = state.records[sessionId][studentId];
+      state.records[sessionId][studentId] = {
+        status,
+        time: status === 'pending' || status === 'absent' ? '—' : (prev?.time && prev.time !== '—' ? prev.time : nowStamp)
+      };
+      await commitState('Attendance updated');
+    }
+
+    function statusSelectClass(status) {
+      if (status === 'present') return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      if (status === 'absent') return 'bg-rose-100 text-rose-900 border-rose-300';
+      if (status === 'late') return 'bg-amber-100 text-amber-900 border-amber-300';
+      if (status === 'excused') return 'bg-sky-100 text-sky-900 border-sky-300';
+      return 'bg-slate-100 text-slate-700 border-slate-300';
+    }
+
+    function renderSubjectViews() {
+      const sub = state.subjects.find(s => s.id === activeSubjectId) || state.subjects[0];
+      if (!sub) return;
+      activeSubjectId = sub.id;
+      const sessions = getSubjectSessions(sub.id);
+      const enrolled = sortStudents(state.students.filter(st => sub.enrolledIds.includes(st.id)));
+
+      document.getElementById('subjectTitle').textContent = sub.name;
+      document.getElementById('subjectMeta').textContent = `${enrolled.length} enrolled students • ${sessions.length} attendance sessions`;
+
+      // MASTER SHEET
+      const q = (document.getElementById('masterSearch')?.value || '').trim().toLowerCase();
+      const filtered = enrolled.filter(st => st.name.toLowerCase().includes(q) || st.code.toLowerCase().includes(q));
+
+      let thead = `<thead>
+        <tr class="bg-navy-800 text-white">
+          <th class="sticky-col-1 bg-navy-800 px-2.5 py-2.5 text-center w-11">#</th>
+          <th class="sticky-col-2 bg-navy-800 px-3 py-2.5 text-left min-w-[185px]">Student Name</th>`;
+      sessions.forEach(ses => {
+        const dLabel = new Date(ses.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        thead += `<th class="px-2.5 py-2 text-center min-w-[115px] border-l border-white/10">
+          <div>${dLabel}</div>
+          <div class="text-[10px] font-normal text-gold-400">${esc(ses.modality)}</div>
+          <div class="text-[9px] font-normal ${ses.finalized ? 'text-emerald-300' : 'text-slate-300'}">${ses.finalized ? 'Finalized' : 'Pending'}</div>
+        </th>`;
+      });
+      thead += `<th class="px-3 py-2.5 text-center border-l border-white/10 min-w-[95px]">Total Absences</th></tr></thead>`;
+
+      let tbody = '<tbody>';
+      filtered.forEach((st, idx) => {
+        let absences = 0;
+        tbody += `<tr class="border-b border-slate-200 dark:border-slate-700/70">
+          <td class="sticky-col-1 bg-white dark:bg-navy-800 px-2 py-2 text-center font-semibold">${idx + 1}</td>
+          <td class="sticky-col-2 bg-white dark:bg-navy-800 px-3 py-2 font-semibold whitespace-nowrap">${esc(st.name)}</td>`;
+        sessions.forEach(ses => {
+          const rec = getRecord(ses.id, st.id);
+          const effectiveStatus = (ses.finalized && rec.status === 'pending') ? 'absent' : rec.status;
+          if (ses.finalized && effectiveStatus === 'absent') absences++;
+          if (isAdmin) {
+            tbody += `<td class="px-1.5 py-1.5 text-center border-l border-slate-100 dark:border-slate-700/50">
+              <select onchange="setRecordStatus('${ses.id}','${st.id}',this.value)" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${statusSelectClass(effectiveStatus)}">
+                ${STATUS_LIST.map(opt => `<option value="${opt}" ${effectiveStatus === opt ? 'selected' : ''}>${opt[0].toUpperCase() + opt.slice(1)}</option>`).join('')}
+              </select>
+            </td>`;
+          } else {
+            tbody += `<td class="px-2 py-2 text-center border-l border-slate-100 dark:border-slate-700/50">
+              <span class="inline-block px-2 py-0.5 rounded-md border text-[11px] font-bold ${statusSelectClass(effectiveStatus)}">${effectiveStatus[0].toUpperCase() + effectiveStatus.slice(1)}</span>
+            </td>`;
+          }
+        });
+        tbody += `<td class="px-3 py-2 text-center font-extrabold border-l border-slate-100 dark:border-slate-700/50 ${absences >= 3 ? 'text-rose-600' : ''}">${absences}</td></tr>`;
+      });
+      tbody += '</tbody>';
+      document.getElementById('masterTable').innerHTML = thead + tbody;
+
+      // SESSIONS LIST
+      if (!activeSessionId || !sessions.some(x => x.id === activeSessionId)) {
+        activeSessionId = sessions[sessions.length - 1]?.id || null;
+      }
+      const sel = document.getElementById('scannerSessionSelect');
+      sel.innerHTML = sessions.map(s => `<option value="${s.id}" ${s.id === activeSessionId ? 'selected' : ''}>${s.date} • ${s.modality} (${s.finalized ? 'Finalized' : 'Pending'})</option>`).join('');
+
+      document.getElementById('sessionList').innerHTML = sessions.map(s => `
+        <div onclick="selectActiveSession('${s.id}')" class="p-3 rounded-xl border cursor-pointer flex items-center justify-between gap-2 ${s.id === activeSessionId ? 'border-gold-500 bg-amber-50/60 dark:bg-white/10' : 'border-slate-200 dark:border-slate-700'}">
+          <div>
+            <div class="font-bold text-xs">${s.date} • <span class="text-amber-700 dark:text-gold-400">${esc(s.modality)}</span></div>
+            <div class="text-[11px] text-slate-500">${s.startTime || '—'} – ${s.endTime || '—'} • ${s.finalized ? 'Finalized' : 'Ongoing'}</div>
+          </div>
+          <div class="flex gap-1 admin-only ${isAdmin ? '' : 'hidden'}" onclick="event.stopPropagation()">
+            <button onclick="openSessionModal('${s.id}')" class="px-2 py-1 rounded bg-slate-200 dark:bg-white/10 text-[11px] font-semibold">Edit</button>
+            <button onclick="deleteSession('${s.id}')" class="px-2 py-1 rounded bg-rose-100 text-rose-700 text-[11px] font-semibold">Del</button>
+          </div>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400">No sessions yet.</p>';
+
+      renderSessionRoster(sub, sessions.find(s => s.id === activeSessionId), enrolled);
+      renderRosterTab();
+      renderReportsTab();
+    }
+
+    function selectActiveSession(id) {
+      activeSessionId = id;
+      renderSubjectViews();
+    }
+
+    function renderSessionRoster(sub, ses, enrolled) {
+      const titleEl = document.getElementById('sessionDetailTitle');
+      const metaEl = document.getElementById('sessionDetailMeta');
+      const finBtn = document.getElementById('toggleFinalizeBtn');
+      const body = document.getElementById('sessionRosterBody');
+      if (!ses) {
+        titleEl.textContent = 'No Session Selected';
+        metaEl.textContent = 'Create a session to record attendance.';
+        body.innerHTML = '';
+        return;
+      }
+      titleEl.textContent = `Session: ${ses.date} (${ses.modality})`;
+      metaEl.textContent = `${ses.startTime || '—'} – ${ses.endTime || '—'} • ${ses.finalized ? 'Finalized' : 'Pending / Ongoing'}`;
+      finBtn.textContent = ses.finalized ? 'Reopen Session' : 'Finalize Session';
+      finBtn.className = 'admin-only px-3.5 py-1.5 rounded-xl text-xs font-bold border ' + (ses.finalized ? 'border-amber-400 text-amber-700 dark:text-gold-400' : 'bg-emerald-600 text-white border-emerald-600');
+
+      body.innerHTML = enrolled.map((st, i) => {
+        const rec = getRecord(ses.id, st.id);
+        const eff = (ses.finalized && rec.status === 'pending') ? 'absent' : rec.status;
+        return `<tr class="border-b border-slate-100 dark:border-slate-700/60">
+          <td class="py-2 px-2">${i + 1}</td>
+          <td class="py-2 px-2 font-semibold">${esc(st.name)}</td>
+          <td class="py-2 px-2 font-mono text-[11px]">${esc(st.code)}</td>
+          <td class="py-2 px-2">
+            ${isAdmin ? `<select onchange="setRecordStatus('${ses.id}','${st.id}',this.value)" class="px-2 py-1 rounded-lg border text-[11px] font-bold ${statusSelectClass(eff)}">
+              ${STATUS_LIST.map(opt => `<option value="${opt}" ${eff === opt ? 'selected' : ''}>${opt[0].toUpperCase() + opt.slice(1)}</option>`).join('')}
+            </select>` : `<span class="px-2 py-0.5 rounded-md border text-[11px] font-bold ${statusSelectClass(eff)}">${eff[0].toUpperCase() + eff.slice(1)}</span>`}
+          </td>
+          <td class="py-2 px-2 text-slate-500">${esc(rec.time || '—')}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function toggleSessionFinalize() {
+      if (!isAdmin || !activeSessionId) return;
+      const ses = state.sessions.find(s => s.id === activeSessionId);
+      if (!ses) return;
+      ses.finalized = !ses.finalized;
+      state.activity.unshift({ text: `${ses.date} session ${ses.finalized ? 'finalized' : 'reopened'}`, ts: manilaNowParts().stamp });
+      await commitState(ses.finalized ? 'Session finalized' : 'Session reopened');
+    }
+
+    function renderRosterTab() {
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (!sub) return;
+      const q = (document.getElementById('rosterSearch')?.value || '').trim().toLowerCase();
+      const list = sortStudents(state.students.filter(st => sub.enrolledIds.includes(st.id)))
+        .filter(st => st.name.toLowerCase().includes(q) || st.code.toLowerCase().includes(q));
+      document.getElementById('rosterBody').innerHTML = list.map((st, i) => `
+        <tr class="border-b border-slate-100 dark:border-slate-700/60">
+          <td class="py-2 px-2">${i + 1}</td>
+          <td class="py-2 px-2 font-semibold">${esc(st.name)}</td>
+          <td class="py-2 px-2 font-mono text-[11px]">${esc(st.code)}</td>
+          <td class="py-2 px-2">${st.qrActive && st.qrToken ? '<span class="text-emerald-600 font-semibold">Active</span>' : '<span class="text-slate-400">None/Revoked</span>'}</td>
+          <td class="py-2 px-2 text-right admin-only ${isAdmin ? '' : 'hidden'}">
+            <button onclick="editStudentModal('${st.id}')" class="px-2 py-1 rounded bg-slate-200 dark:bg-white/10 text-[11px] font-semibold mr-1">Edit</button>
+            <button onclick="unenrollStudent('${sub.id}','${st.id}')" class="px-2 py-1 rounded bg-rose-100 text-rose-700 text-[11px] font-semibold">Remove</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderReportsTab() {
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (!sub) return;
+      const sessions = getSubjectSessions(sub.id);
+      const sel = document.getElementById('reportSessionFilter');
+      const cur = sel.value || 'all';
+      sel.innerHTML = `<option value="all">All Sessions (${sessions.length})</option>` + sessions.map(s => `<option value="${s.id}">${s.date} (${s.modality})</option>`).join('');
+      if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+
+      const targetSessions = sel.value === 'all' ? sessions : sessions.filter(s => s.id === sel.value);
+      const q = (document.getElementById('reportSearch')?.value || '').trim().toLowerCase();
+      const enrolled = sortStudents(state.students.filter(st => sub.enrolledIds.includes(st.id)))
+        .filter(st => st.name.toLowerCase().includes(q) || st.code.toLowerCase().includes(q));
+
+      let totals = { present: 0, late: 0, excused: 0, absent: 0 };
+      const rows = enrolled.map((st, idx) => {
+        let p = 0, l = 0, e = 0, a = 0;
+        targetSessions.forEach(ses => {
+          const rec = getRecord(ses.id, st.id);
+          const eff = (ses.finalized && rec.status === 'pending') ? 'absent' : rec.status;
+          if (eff === 'present') p++;
+          else if (eff === 'late') l++;
+          else if (eff === 'excused') e++;
+          else if (eff === 'absent' && ses.finalized) a++;
+        });
+        totals.present += p; totals.late += l; totals.excused += e; totals.absent += a;
+        const denom = p + l + e + a;
+        const pct = denom ? Math.round(((p + l + e) / denom) * 100) : 100;
+        return `<tr class="border-b border-slate-100 dark:border-slate-700/60">
+          <td class="py-2 px-2">${idx + 1}</td>
+          <td class="py-2 px-2 font-semibold">${esc(st.name)}</td>
+          <td class="py-2 px-2 text-emerald-700 font-bold">${p}</td>
+          <td class="py-2 px-2 text-amber-700 font-bold">${l}</td>
+          <td class="py-2 px-2 text-sky-700 font-bold">${e}</td>
+          <td class="py-2 px-2 text-rose-700 font-bold">${a}</td>
+          <td class="py-2 px-2 font-bold">${pct}%</td>
+        </tr>`;
+      });
+
+      document.getElementById('reportSummary').innerHTML = [
+        ['Present', totals.present, 'text-emerald-600'],
+        ['Late', totals.late, 'text-amber-600'],
+        ['Excused', totals.excused, 'text-sky-600'],
+        ['Absent', totals.absent, 'text-rose-600'],
+        ['Sessions', targetSessions.length, 'text-navy-800 dark:text-gold-400']
+      ].map(([k,v,c]) => `<div class="p-3 rounded-xl bg-slate-50 dark:bg-navy-900 border border-slate-200 dark:border-slate-700"><div class="text-[11px] text-slate-500">${k}</div><div class="text-xl font-extrabold ${c}">${v}</div></div>`).join('');
+      document.getElementById('reportBody').innerHTML = rows.join('');
+    }
+
+    function exportSubjectCSV() {
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (!sub) return;
+      const sessions = getSubjectSessions(sub.id);
+      const enrolled = sortStudents(state.students.filter(st => sub.enrolledIds.includes(st.id)));
+      const header = ['No.', 'Student Name', 'Student ID', ...sessions.map(s => `${s.date} (${s.modality})`), 'Total Absences'];
+      const lines = [header.map(csvCell).join(',')];
+      enrolled.forEach((st, i) => {
+        let abs = 0;
+        const vals = sessions.map(ses => {
+          const eff = (ses.finalized && getRecord(ses.id, st.id).status === 'pending') ? 'absent' : getRecord(ses.id, st.id).status;
+          if (ses.finalized && eff === 'absent') abs++;
+          return eff;
+        });
+        lines.push([i + 1, st.name, st.code, ...vals, abs].map(csvCell).join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${sub.name.replace(/\s+/g, '_')}_attendance.csv`;
+      a.click();
+    }
+    function csvCell(v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }
+
+    // QR SCANNER
+    async function startScanner() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      if (!activeSessionId) return toast('Select or create a session first.');
+      if (html5QrScanner) return;
+      try {
+        html5QrScanner = new Html5Qrcode('qr-reader');
+        await html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          onQrDecoded,
+          () => {}
+        );
+        document.getElementById('camStatus').textContent = 'Camera Active';
+        document.getElementById('camStatus').className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      } catch (e) {
+        toast('Camera unavailable. Use HTTPS/localhost or manual dropdown.');
+      }
+    }
+
+    async function stopScanner() {
+      if (html5QrScanner) {
+        try { await html5QrScanner.stop(); await html5QrScanner.clear(); } catch (e) {}
+        html5QrScanner = null;
+      }
+      const st = document.getElementById('camStatus');
+      if (st) { st.textContent = 'Camera Idle'; st.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'; }
+    }
+
+    async function onQrDecoded(decodedText) {
+      const fb = document.getElementById('scanFeedback');
+      const token = String(decodedText || '').trim();
+      const student = state.students.find(s => s.qrToken === token);
+      if (!student || !student.qrActive) {
+        fb.className = 'rounded-xl p-3 text-xs font-bold bg-rose-100 text-rose-900';
+        fb.textContent = 'Invalid or revoked QR code.';
+        return;
+      }
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (!sub || !sub.enrolledIds.includes(student.id)) {
+        fb.className = 'rounded-xl p-3 text-xs font-bold bg-amber-100 text-amber-900';
+        fb.textContent = `${student.name} is not enrolled in ${sub?.name || 'this subject'}.`;
+        return;
+      }
+      const cur = getRecord(activeSessionId, student.id);
+      if (cur.status === 'present') {
+        fb.className = 'rounded-xl p-3 text-xs font-bold bg-sky-100 text-sky-900';
+        fb.textContent = `${student.name} is already marked Present.`;
+        return;
+      }
+      const stamp = manilaNowParts().stamp;
+      if (!state.records[activeSessionId]) state.records[activeSessionId] = {};
+      state.records[activeSessionId][student.id] = { status: 'present', time: stamp };
+      state.activity.unshift({ text: `${student.name} scanned Present in ${sub.name}`, ts: stamp });
+      await commitState();
+      fb.className = 'rounded-xl p-3 text-xs font-bold bg-emerald-100 text-emerald-900';
+      fb.textContent = `Marked PRESENT: ${student.name} (${stamp})`;
+    }
+
+    // QR MANAGER
+    function renderQrManager() {
+      const q = (document.getElementById('qrSearch')?.value || '').trim().toLowerCase();
+      const list = sortStudents(state.students).filter(s => s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q));
+      const grid = document.getElementById('qrGrid');
+      grid.innerHTML = list.map(s => `
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex flex-col items-center text-center gap-2 bg-slate-50 dark:bg-navy-900/60">
+          <div class="font-bold text-sm">${esc(s.name)}</div>
+          <div class="text-[11px] font-mono text-slate-500">${esc(s.code)} • ${s.qrActive && s.qrToken ? 'Active' : 'Revoked'}</div>
+          <div id="qrbox-${s.id}" class="p-2 bg-white rounded-xl"></div>
+          <div class="flex flex-wrap justify-center gap-1.5 pt-1">
+            <button onclick="downloadQrPng('${s.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">PNG</button>
+            <button onclick="regenerateQr('${s.id}')" class="px-2.5 py-1 rounded-lg bg-amber-500 text-navy-900 text-[11px] font-bold">Regenerate</button>
+          </div>
+        </div>
+      `).join('');
+      list.forEach(s => {
+        const el = document.getElementById('qrbox-' + s.id);
+        if (el && s.qrToken && s.qrActive) {
+          new QRCode(el, { text: s.qrToken, width: 120, height: 120 });
+        }
+      });
+    }
+
+    async function generateAllQrCodes() {
+      if (!isAdmin) return;
+      let count = 0;
+      state.students.forEach(s => {
+        if (!s.qrToken || !s.qrActive) {
+          s.qrToken = 'QR-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+          s.qrActive = true;
+          count++;
+        }
+      });
+      await commitState(count ? `Generated ${count} new QR code(s)` : 'All students already have active QR codes');
+    }
+
+    async function regenerateQr(studentId) {
+      if (!isAdmin || !confirm('Invalidate old QR code and generate a new one? Attendance history stays intact.')) return;
+      const s = state.students.find(x => x.id === studentId);
+      if (!s) return;
+      s.qrToken = 'QR-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+      s.qrActive = true;
+      await commitState(`Regenerated QR for ${s.name}`);
+    }
+
+    function downloadQrPng(studentId) {
+      const s = state.students.find(x => x.id === studentId);
+      const canvas = document.querySelector(`#qrbox-${studentId} canvas`);
+      if (!s || !canvas) return toast('No active QR code to download.');
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `${s.code}_${s.name.replace(/[^a-zA-Z0-9]/g,'_')}_QR.png`;
+      a.click();
+    }
+
+    async function downloadBulkQrPdf() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+      const list = sortStudents(state.students).filter(s => s.qrToken && s.qrActive);
+      let x = 36, y = 40, col = 0;
+      for (const s of list) {
+        const tmp = document.createElement('div');
+        new QRCode(tmp, { text: s.qrToken, width: 140, height: 140 });
+        await new Promise(r => setTimeout(r, 20));
+        const canvas = tmp.querySelector('canvas');
+        doc.setDrawColor(180);
+        doc.rect(x, y, 170, 215);
+        doc.setFontSize(8);
+        doc.text(state.settings.title, x + 10, y + 16);
+        doc.setFontSize(10);
+        doc.text(s.name, x + 10, y + 32);
+        doc.setFontSize(8);
+        doc.text('ID: ' + s.code, x + 10, y + 45);
+        if (canvas) doc.addImage(canvas.toDataURL('image/png'), 'PNG', x + 28, y + 54, 114, 114);
+        doc.text(s.qrToken, x + 10, y + 195);
+        col++;
+        if (col === 3) { col = 0; x = 36; y += 235; if (y > 620) { doc.addPage(); y = 40; } }
+        else x += 182;
+      }
+      doc.save('BSPSY3A_QR_Cards.pdf');
+    }
+
+    // MODALS & CRUD
+    function openModal(html) {
+      document.getElementById('modalBox').innerHTML = html;
+      const bd = document.getElementById('modalBackdrop');
+      bd.classList.remove('hidden'); bd.classList.add('flex');
+    }
+    function closeModal() {
+      const bd = document.getElementById('modalBackdrop');
+      bd.classList.add('hidden'); bd.classList.remove('flex');
+    }
+
+    function openSettingsModal() {
+      const s = state.settings;
+      openModal(`
+        <h3 class="font-bold text-base">Edit Website Information</h3>
+        <label class="block text-xs font-semibold">System Title<input id="setTitle" value="${esc(s.title)}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        <label class="block text-xs font-semibold">Class / Section<input id="setSection" value="${esc(s.section)}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        <label class="block text-xs font-semibold">Purpose<input id="setPurpose" value="${esc(s.purpose)}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        <label class="block text-xs font-semibold">Managed By<input id="setManager" value="${esc(s.manager)}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        <label class="block text-xs font-semibold">Description<textarea id="setDesc" rows="3" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600">${esc(s.description)}</textarea></label>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+          <button onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Save</button>
+        </div>
+      `);
+    }
+    async function saveSettings() {
+      state.settings.title = document.getElementById('setTitle').value.trim() || state.settings.title;
+      state.settings.section = document.getElementById('setSection').value.trim() || state.settings.section;
+      state.settings.purpose = document.getElementById('setPurpose').value.trim() || state.settings.purpose;
+      state.settings.manager = document.getElementById('setManager').value.trim() || state.settings.manager;
+      state.settings.description = document.getElementById('setDesc').value.trim() || state.settings.description;
+      closeModal();
+      await commitState('Website info updated');
+    }
+
+    function openManageSubjectsModal() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      const rows = state.subjects.map((s, i) => `
+        <div class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+          <input id="subName-${s.id}" value="${esc(s.name)}" class="flex-1 px-2.5 py-1.5 rounded-lg border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <button onclick="moveSubject(${i},-1)" class="px-2 py-1 rounded bg-slate-200 dark:bg-white/10 text-xs">&uarr;</button>
+          <button onclick="moveSubject(${i},1)" class="px-2 py-1 rounded bg-slate-200 dark:bg-white/10 text-xs">&darr;</button>
+          <button onclick="renameSubject('${s.id}')" class="px-2.5 py-1 rounded bg-navy-800 text-white text-xs font-semibold">Save</button>
+          <button onclick="deleteSubject('${s.id}')" class="px-2.5 py-1 rounded bg-rose-100 text-rose-700 text-xs font-semibold">Delete</button>
+        </div>
+      `).join('');
+      openModal(`
+        <h3 class="font-bold text-base">Manage Subjects</h3>
+        <div class="flex gap-2">
+          <input id="newSubInput" placeholder="New subject name…" class="flex-1 px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <button onclick="addSubject()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Add</button>
+        </div>
+        <div class="space-y-2">${rows}</div>
+        <div class="flex justify-end"><button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Done</button></div>
+      `);
+    }
+    async function addSubject() {
+      const name = (document.getElementById('newSubInput')?.value || '').trim();
+      if (!name) return;
+      const id = 'sub-' + Date.now();
+      state.subjects.push({ id, name, enrolledIds: [] });
+      await commitState('Subject added');
+      openManageSubjectsModal();
+    }
+    async function renameSubject(id) {
+      const name = (document.getElementById('subName-' + id)?.value || '').trim();
+      const s = state.subjects.find(x => x.id === id);
+      if (s && name) { s.name = name; await commitState('Subject renamed'); }
+    }
+    async function moveSubject(idx, dir) {
+      const target = idx + dir;
+      if (target < 0 || target >= state.subjects.length) return;
+      const [item] = state.subjects.splice(idx, 1);
+      state.subjects.splice(target, 0, item);
+      await commitState();
+      openManageSubjectsModal();
+    }
+    async function deleteSubject(id) {
+      if (!confirm('Delete this subject? Historical attendance records will be preserved in archive.')) return;
+      const idx = state.subjects.findIndex(x => x.id === id);
+      if (idx >= 0) {
+        const [removed] = state.subjects.splice(idx, 1);
+        state.archivedSubjects.push(removed);
+        if (activeSubjectId === id) activeSubjectId = state.subjects[0]?.id || null;
+        await commitState('Subject archived');
+        openManageSubjectsModal();
+      }
+    }
+
+    function openEnrollModal() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (!sub) return;
+      const available = sortStudents(state.students.filter(st => !sub.enrolledIds.includes(st.id)));
+      openModal(`
+        <h3 class="font-bold text-base">Add Student to ${esc(sub.name)}</h3>
+        <div class="space-y-2 border-b border-slate-200 dark:border-slate-700 pb-4">
+          <div class="text-xs font-bold text-emerald-700 dark:text-emerald-400">Register New Student (Auto-generates QR)</div>
+          <input id="newStuCode" placeholder="Student ID (e.g., 24171099)" class="w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <input id="newStuName" placeholder="Surname, First Name, M.I." class="w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          <button onclick="registerAndEnrollStudent()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Register & Enroll</button>
+        </div>
+        <div class="space-y-2">
+          <div class="text-xs font-bold">Or Enroll Existing Student</div>
+          <select id="existStuSelect" class="w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600">
+            ${available.length ? available.map(st => `<option value="${st.id}">${esc(st.name)} (${esc(st.code)})</option>`).join('') : '<option value="">All registered students already enrolled</option>'}
+          </select>
+          <button onclick="enrollExistingStudent()" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Enroll Selected</button>
+        </div>
+        <div class="flex justify-end"><button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Close</button></div>
+      `);
+    }
+    async function registerAndEnrollStudent() {
+      const code = (document.getElementById('newStuCode')?.value || '').trim();
+      const name = (document.getElementById('newStuName')?.value || '').trim();
+      if (!code || !name) return toast('Enter Student ID and Name.');
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      let existing = state.students.find(st => st.code.toLowerCase() === code.toLowerCase());
+      if (!existing) {
+        existing = { id: 'stu-' + Date.now(), code, name, qrToken: 'QR-' + Math.random().toString(36).substring(2,10).toUpperCase(), qrActive: true };
+        state.students.push(existing);
+      }
+      if (!sub.enrolledIds.includes(existing.id)) sub.enrolledIds.push(existing.id);
+      closeModal();
+      await commitState(`${existing.name} enrolled in ${sub.name}`);
+    }
+    async function enrollExistingStudent() {
+      const id = document.getElementById('existStuSelect')?.value;
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      if (id && sub && !sub.enrolledIds.includes(id)) {
+        sub.enrolledIds.push(id);
+        closeModal();
+        await commitState('Student enrolled');
+      }
+    }
+
+    function openOverviewAddStudentModal() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      const subjectChecks = state.subjects.length
+        ? state.subjects.map(sub => `
+            <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs cursor-pointer">
+              <input type="checkbox" name="overviewSubCheck" value="${sub.id}" checked class="rounded accent-emerald-600" />
+              <span class="font-medium">${esc(sub.name)}</span>
+            </label>
+          `).join('')
+        : '<p class="text-xs text-slate-400">No subjects yet. Add subjects in Manage Subjects first.</p>';
+
+      openModal(`
+        <h3 class="font-bold text-base">Register Student &amp; Enroll in Subjects</h3>
+        <div class="space-y-3">
+          <label class="block text-xs font-semibold">Student ID
+            <input id="ovStuCode" placeholder="e.g., 24171099" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          </label>
+          <label class="block text-xs font-semibold">Student Name
+            <input id="ovStuName" placeholder="Surname, First Name, M.I." class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+          </label>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold">Default Subjects to Enroll</span>
+              <button type="button" onclick="toggleOverviewSubjectChecks(true)" class="text-[11px] font-semibold text-emerald-600 hover:underline">Select All</button>
+            </div>
+            <div class="space-y-1.5 max-h-48 overflow-y-auto">${subjectChecks}</div>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+          <button onclick="saveOverviewStudent()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Save &amp; Enroll</button>
+        </div>
+      `);
+    }
+
+    function toggleOverviewSubjectChecks(checked) {
+      document.querySelectorAll('input[name="overviewSubCheck"]').forEach(cb => { cb.checked = checked; });
+    }
+
+    async function saveOverviewStudent() {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      const code = (document.getElementById('ovStuCode')?.value || '').trim();
+      const name = (document.getElementById('ovStuName')?.value || '').trim();
+      if (!code || !name) return toast('Enter Student ID and Name.');
+
+      const selectedSubIds = [...document.querySelectorAll('input[name="overviewSubCheck"]:checked')].map(cb => cb.value);
+      let student = state.students.find(st => st.code.toLowerCase() === code.toLowerCase());
+      if (!student) {
+        student = {
+          id: 'stu-' + Date.now(),
+          code,
+          name,
+          qrToken: 'QR-' + Math.random().toString(36).substring(2, 10).toUpperCase(),
+          qrActive: true
+        };
+        state.students.push(student);
+      } else {
+        student.name = name;
+      }
+
+      selectedSubIds.forEach(subId => {
+        const sub = state.subjects.find(s => s.id === subId);
+        if (sub && !sub.enrolledIds.includes(student.id)) {
+          sub.enrolledIds.push(student.id);
+        }
+      });
+
+      state.activity.unshift({
+        text: `Registered ${student.name} (${selectedSubIds.length} subject${selectedSubIds.length === 1 ? '' : 's'})`,
+        ts: manilaNowParts().stamp
+      });
+      closeModal();
+      await commitState(`${student.name} saved & enrolled`);
+    }
+    async function unenrollStudent(subId, stuId) {
+      if (!confirm('Remove student from this subject only? Other subjects and history stay intact.')) return;
+      const sub = state.subjects.find(s => s.id === subId);
+      if (sub) { sub.enrolledIds = sub.enrolledIds.filter(id => id !== stuId); await commitState('Student removed from subject'); }
+    }
+    function editStudentModal(stuId) {
+      const st = state.students.find(x => x.id === stuId);
+      if (!st) return;
+      openModal(`
+        <h3 class="font-bold text-base">Edit Student</h3>
+        <input id="edName" value="${esc(st.name)}" class="w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+        <input id="edCode" value="${esc(st.code)}" class="w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" />
+        <div class="flex justify-end gap-2">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+          <button onclick="saveStudentEdit('${st.id}')" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Save</button>
+        </div>
+      `);
+    }
+    async function saveStudentEdit(stuId) {
+      const st = state.students.find(x => x.id === stuId);
+      if (!st) return;
+      st.name = document.getElementById('edName').value.trim() || st.name;
+      st.code = document.getElementById('edCode').value.trim() || st.code;
+      closeModal();
+      await commitState('Student updated');
+    }
+
+    function openImportModal() {
+      openModal(`
+        <h3 class="font-bold text-base">Bulk Import Students</h3>
+        <p class="text-xs text-slate-500">One per line: <code class="font-mono">StudentID | Surname, First Name M.</code></p>
+        <textarea id="importText" rows="6" class="w-full px-3 py-2 rounded-xl border text-xs font-mono dark:bg-navy-900 dark:border-slate-600" placeholder="24171020 | Reyes, Sofia L."></textarea>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+          <button onclick="runBulkImport()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Import</button>
+        </div>
+      `);
+    }
+    async function runBulkImport() {
+      const sub = state.subjects.find(s => s.id === activeSubjectId);
+      const lines = (document.getElementById('importText')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+      lines.forEach(line => {
+        const [codeRaw, nameRaw] = line.includes('|') ? line.split('|') : line.split(',');
+        const code = (codeRaw || '').trim();
+        const name = (nameRaw || codeRaw || '').trim();
+        if (!name) return;
+        let st = state.students.find(x => code && x.code === code);
+        if (!st) {
+          st = { id: 'stu-' + Date.now() + '-' + Math.random().toString(36).slice(2,5), code: code || ('ID-' + Math.floor(Math.random()*9999)), name, qrToken: 'QR-' + Math.random().toString(36).substring(2,10).toUpperCase(), qrActive: true };
+          state.students.push(st);
+        }
+        if (sub && !sub.enrolledIds.includes(st.id)) sub.enrolledIds.push(st.id);
+      });
+      closeModal();
+      await commitState(`Imported ${lines.length} line(s)`);
+    }
+
+    function openSessionModal(sesId = null) {
+      if (!isAdmin) return toast('Rep Admin access required.');
+      const ses = sesId ? state.sessions.find(x => x.id === sesId) : null;
+      openModal(`
+        <h3 class="font-bold text-base">${ses ? 'Edit Attendance Session' : 'New Attendance Session'}</h3>
+        <label class="block text-xs font-semibold">Date<input id="sesDate" type="date" value="${ses ? ses.date : '2026-12-27'}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        <label class="block text-xs font-semibold">Class Modality
+          <select id="sesModality" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600">
+            <option ${ses?.modality === 'Face-to-Face' ? 'selected' : ''}>Face-to-Face</option>
+            <option ${ses?.modality === 'Online Class' ? 'selected' : ''}>Online Class</option>
+          </select>
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-xs font-semibold">Start Time<input id="sesStart" type="time" value="${ses?.startTime || '08:00'}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+          <label class="block text-xs font-semibold">End Time<input id="sesEnd" type="time" value="${ses?.endTime || '09:30'}" class="mt-1 w-full px-3 py-2 rounded-xl border text-xs dark:bg-navy-900 dark:border-slate-600" /></label>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
+          <button onclick="saveSession('${ses?.id || ''}')" class="px-4 py-2 rounded-xl bg-navy-800 dark:bg-gold-400 text-white dark:text-navy-900 text-xs font-bold">Save Session</button>
+        </div>
+      `);
+    }
+    async function saveSession(sesId) {
+      const date = document.getElementById('sesDate').value;
+      const modality = document.getElementById('sesModality').value;
+      const startTime = document.getElementById('sesStart').value;
+      const endTime = document.getElementById('sesEnd').value;
+      if (!date) return;
+      if (sesId) {
+        const s = state.sessions.find(x => x.id === sesId);
+        if (s) Object.assign(s, { date, modality, startTime, endTime });
+      } else {
+        const id = 'ses-' + Date.now();
+        state.sessions.push({ id, subjectId: activeSubjectId, date, modality, startTime, endTime, finalized: false });
+        activeSessionId = id;
+      }
+      closeModal();
+      await commitState('Session saved');
+    }
+    async function deleteSession(sesId) {
+      if (!confirm('Delete this attendance session?')) return;
+      state.sessions = state.sessions.filter(s => s.id !== sesId);
+      delete state.records[sesId];
+      await commitState('Session deleted');
+    }
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function renderAll() {
+      applyAdminUI();
+      renderNav();
+      renderDashboard();
+      if (currentView === 'subject') {
+        setSubTab(activeSubTab);
+      } else if (currentView === 'qr') {
+        renderQrManager();
+      }
+    }
+
+    initFirebaseIfConfigured();
+    renderAll();
+  </script>
+</body>
+</html>
